@@ -9,7 +9,7 @@ import { CopyButton, Empty, Header, Loading, Login, Modal, Notice, Status } from
 
 function EventCover({id}) {
   return covers[id] ? <img className="cover-photo" src={covers[id]} alt="" /> :
-    <div className="branded-cover" aria-hidden="true"><Plus strokeWidth={2.5} /></div>
+    <div className="branded-cover" aria-hidden="true"><img src="/brand/tap-plus.svg" width="196" height="196" alt="" /></div>
 }
 
 function EventCard({event, featured = false}) {

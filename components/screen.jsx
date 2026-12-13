@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Camera, Maximize, Minimize, Pause, Play, SkipForward } from 'lucide-react'
 import { base, photoSrc, send } from '../lib/client'
 import { nextPhoto } from '../lib/playlist.mjs'
-import { Loading, Login, Notice } from './shared'
+import { Brand, Loading, Login, Notice } from './shared'
 
 export function Screen({id}) {
   const stage = useRef(null)
@@ -256,7 +256,7 @@ export function Screen({id}) {
         {event.backdrop === 'blur' && <img className="screen-blur" src={frame.src} alt="" />}
         <img className="screen-photo" src={frame.src} alt="Foto do evento em exibição" />
       </div>
-    </> : <div className="screen-opening"><div className="screen-mark" aria-hidden="true">+</div>
+    </> : <div className="screen-opening"><Brand link={false} />
       <h1>{event.name}</h1>
       {event.open && <><img className="screen-qr" src={base(id) + '/qr'} alt="QR Code para enviar fotos" />
         <p>Envie sua foto para o telão</p></>}

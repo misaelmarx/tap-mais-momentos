@@ -6,7 +6,7 @@ import { Camera, ChevronRight, CircleAlert, Image, Link as LinkIcon, LockKeyhole
 import { copyText, send } from '../lib/client'
 
 export function Brand({link = true}) {
-  const content = <><img src="/brand/tap.png" width="71" height="33" alt="Tap+" /><span>Momentos</span></>
+  const content = <img src="/brand/tap-momentos.svg" width="298" height="45" alt="Tap+ Momentos" />
   return link ? <Link className="brand" href="/" aria-label="Tap+ Momentos">{content}</Link>
     : <div className="brand">{content}</div>
 }
