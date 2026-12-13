@@ -49,3 +49,12 @@ A validação no Chrome com Playwright usou as dimensões de 1536 × 1024, 820 �
 Foram verificados dois eventos simultâneos, credenciais isoladas, envio automático, aprovação, retirada e restauração, QR Code, tela cheia, enquadramento vertical, fundo desfocado, queda e retorno da rede e download do acervo. A câmera nativa precisa de ensaio em aparelho físico.
 
 A direção visual foi criada com a ferramenta integrada ImageGen. As capturas do aplicativo foram comparadas com a proposta em hierarquia, cores, tipografia, navegação, composição e controles. As fotos e datas na demonstração são exemplos. Os modos usam os nomes finais “Automático” e “Com aprovação”. A tela do convidado acrescenta um aviso de exibição, e a do operador inclui as ações de configuração e download.
+
+### Exibição, participação e consumo
+
+- Em **Configurações**, escolha o mosaico, a posição e o tamanho do QR Code durante o loop, os desafios dos convidados e o intervalo dos anúncios.
+- Use **Moldura** para aplicar uma arte transparente e **Publicidade** para inserir anúncios estáticos. Use **Destacar** em um envio liberado e **Voltar ao loop** para retomar a programação.
+- O boomerang usa até três segundos de vídeo. O navegador do convidado gera uma sequência de quadros compactada em até 1 MB. O telão reproduz esses quadros de ida e volta. No ZIP, os boomerangs incluem uma imagem de capa e a sequência de quadros com suas dimensões.
+- O administrador pode definir a senha do operador ao criar o evento ou alterá-la em **Acesso do operador**. A alteração encerra as sessões daquele operador.
+- **Consumo da VPS**, no painel principal, mostra CPU e RAM do processo Tap+ Momentos, uso da máquina, espaço no volume de dados e armazenamento por evento. O total do aplicativo inclui a instalação e o banco SQLite com seus arquivos auxiliares.
+- Na atualização, o aplicativo adiciona os novos campos ao SQLite na primeira execução e conserva os eventos e envios existentes. Use o procedimento habitual de backup da VPS antes de atualizar.

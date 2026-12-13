@@ -19,7 +19,7 @@ for (const [id, name, date, mode] of events) {
   newEvent({name, date, mode}, id)
   const photo = await sharp(resolve('public' + covers[id])).jpeg({quality: 84}).toBuffer()
   const thumb = await sharp(photo).resize({width:480}).jpeg().toBuffer()
-  const insert = db.prepare('INSERT INTO photos VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+  const insert = db.prepare('INSERT INTO photos (id,event_id,upload_key,status,created,published,photo,thumb) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
   const now = Date.now()
   insert.run(random(15), id, random(15), 'visible', now, now, photo, thumb)
   if (mode === 'review') {

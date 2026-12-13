@@ -4,13 +4,16 @@ import QRCode from 'qrcode'
 import { Zip, ZipPassThrough } from 'fflate'
 import {
   auth, database, digest, eventInfo, getEvent, match, newEvent, photoList, random, rateLimit,
-  startSession, stopSession, verifyPassword,
+  startSession, stopSession, verifyPassword, passwordHash,
 } from '../../../lib/db.mjs'
+import { eventOptions, maxBoomerang, maxCaption, readBoomerang, sheetColumns } from '../../../lib/event-options.mjs'
+import { storageUsage } from '../../../lib/usage.mjs'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 const maxUpload = 12 * 1024 * 1024
 const eventLimit = 2000
+const maxArtwork = 6 * 1024 * 1024
 const busyUploads = {count: 0}
 const json = (data, status = 200) => NextResponse.json(data, {status, headers: {'Cache-Control': 'no-store'}})
 const failure = (error, status = 400) => json({error}, status)
@@ -27,6 +30,10 @@ function eventLink(request, id) {
 function demoAvailable(request) {
   return process.env.TAP_DEMO === '1' &&
     !process.env.TAP_PUBLIC_URL && ['localhost', '127.0.0.1', '[::1]'].includes(request.nextUrl.hostname)
+}
+
+function validPassword(password) {
+  return typeof password === 'string' && password.length >= 8 && password.length <= 256 && Boolean(password.trim())
 }
 
 function validDate(date) {
@@ -60,6 +67,12 @@ async function body(request) {
   }
 }
 
+function readTextHeader(request, name, max) {
+  const value = decodeURIComponent(request.headers.get(name) || '').trim()
+  if (value.length > max || /[\u0000-\u001f\u007f]/.test(value)) throw new Error('Texto inválido.')
+  return value
+}
+
 async function upload(request, event) {
   if (!event.open) return failure('Os envios deste evento estão encerrados.', 409)
   const key = request.headers.get('x-upload-id')
@@ -68,39 +81,61 @@ async function upload(request, event) {
   const find = db.prepare('SELECT id, status FROM photos WHERE event_id = ? AND upload_key = ?')
   const known = find.get(event.id, key)
   if (known) return json(known)
-  if (Number(request.headers.get('content-length')) > maxUpload) return failure('A foto deve ter até 12 MB.', 413)
+  const animation = request.headers.get('x-boomerang')
+  const frames = animation === null ? null : readBoomerang(animation)
+  if (animation !== null && !frames) return failure('Boomerang inválido.')
+  const maxBytes = frames ? maxBoomerang : maxUpload
+  const sizeError = frames ? 'O boomerang deve ter até 1 MB.' : 'A foto deve ter até 12 MB.'
+  if (Number(request.headers.get('content-length')) > maxBytes) return failure(sizeError, 413)
+  let caption, challenge
+  try {
+    caption = readTextHeader(request, 'x-caption', maxCaption)
+    challenge = readTextHeader(request, 'x-challenge', 100)
+  } catch (error) {return failure(error.message)}
+  if (challenge && !JSON.parse(event.challenges).includes(challenge)) return failure('O desafio mudou. Escolha novamente.', 409)
   if (busyUploads.count >= 8) return failure('Muitos envios neste momento. Tente novamente em alguns segundos.', 429)
   if (!rateLimit('upload:' + event.id, 240)) return failure('Muitos envios neste evento. Tente novamente em instantes.', 429)
   busyUploads.count++
   const uploadMode = event.mode
   try {
-    const bytes = await readBytes(request, maxUpload)
+    const bytes = await readBytes(request, maxBytes)
     const image = sharp(bytes, {limitInputPixels: 60_000_000})
     const metadata = await image.metadata()
     if (!['jpeg', 'png', 'webp', 'heif', 'avif'].includes(metadata.format)) {
       return failure('Envie uma foto em JPEG, PNG, WebP, AVIF ou HEIF.', 415)
     }
-    const normalized = await image.autoOrient().resize({
-      width: 2160, height: 2160, fit: 'inside', withoutEnlargement: true,
-    }).flatten({background: '#101726'}).jpeg({quality: 86, mozjpeg: true}).toBuffer()
-    const thumb = await sharp(normalized).resize({width: 480, height: 320, fit: 'inside', withoutEnlargement: true})
-      .jpeg({quality: 76}).toBuffer()
+    let normalized, thumb
+    if (frames) {
+      const columns = Math.min(frames.frames, sheetColumns)
+      const rows = Math.ceil(frames.frames / columns)
+      if (metadata.format !== 'jpeg' || metadata.width !== columns * frames.width || metadata.height !== rows * frames.height) {
+        return failure('Os quadros do boomerang não correspondem ao arquivo.', 422)
+      }
+      normalized = bytes
+      thumb = await image.extract({left: 0, top: 0, width: frames.width, height: frames.height}).jpeg({quality: 76}).toBuffer()
+    } else {
+      normalized = await image.autoOrient().resize({
+        width: 2160, height: 2160, fit: 'inside', withoutEnlargement: true,
+      }).flatten({background: '#101726'}).jpeg({quality: 86, mozjpeg: true}).toBuffer()
+      thumb = await sharp(normalized).resize({width: 480, height: 320, fit: 'inside', withoutEnlargement: true})
+        .jpeg({quality: 76}).toBuffer()
+    }
     const id = random(15)
     const status = uploadMode === 'auto' ? 'visible' : 'pending'
     const now = Date.now()
     const result = db.prepare(`
-      INSERT INTO photos (id,event_id,upload_key,status,created,published,photo,thumb)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?
+      INSERT INTO photos (id,event_id,upload_key,status,created,published,photo,thumb,caption,challenge,kind,frames)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE (SELECT open FROM events WHERE id = ?) = 1
       AND (SELECT COUNT(*) FROM photos WHERE event_id = ?) < ?
       ON CONFLICT(event_id, upload_key) DO NOTHING
-    `).run(id, event.id, key, status, now, status === 'visible' ? now : null, normalized, thumb, event.id, event.id, eventLimit)
+    `).run(id, event.id, key, status, now, status === 'visible' ? now : null, normalized, thumb, caption, challenge, frames ? 'boomerang' : 'photo', animation, event.id, event.id, eventLimit)
     if (result.changes) return json({id, status}, 201)
     const retry = find.get(event.id, key)
     if (retry) return json(retry)
     return failure(getEvent(event.id).open ? 'O evento atingiu o limite de fotos.' : 'Os envios foram encerrados.', 409)
   } catch (error) {
-    if (error instanceof RangeError) return failure('A foto deve ter até 12 MB.', 413)
+    if (error instanceof RangeError) return failure(sizeError, 413)
     if (error?.code?.startsWith('ERR_SQLITE')) throw error
     return failure('Não foi possível ler essa imagem. Tente selecionar uma foto em JPEG ou PNG.', 422)
   } finally {
@@ -112,7 +147,7 @@ function album(event) {
   const db = database()
   const photos = photoList(event.id)
   let index = 0
-  const read = db.prepare('SELECT photo FROM photos WHERE event_id = ? AND id = ?')
+  const read = db.prepare('SELECT photo, thumb FROM photos WHERE event_id = ? AND id = ?')
   let archive
   const stream = new ReadableStream({
     start(controller) {
@@ -134,7 +169,17 @@ function album(event) {
       if (!entry) return
       const file = new ZipPassThrough('foto-' + String(index).padStart(4, '0') + '.jpg')
       archive.add(file)
-      file.push(read.get(event.id, entry.id).photo, true)
+      const media = read.get(event.id, entry.id)
+      file.push(entry.kind === 'boomerang' ? media.thumb : media.photo, true)
+      if (entry.kind === 'boomerang') {
+        const name = 'boomerangs/' + String(index).padStart(4, '0')
+        const sheet = new ZipPassThrough(name + '-quadros.jpg')
+        archive.add(sheet)
+        sheet.push(media.photo, true)
+        const metadata = new ZipPassThrough(name + '.json')
+        archive.add(metadata)
+        metadata.push(Buffer.from(JSON.stringify(readBoomerang(entry.frames))), true)
+      }
     },
     cancel() {archive.terminate()},
   })
@@ -143,6 +188,48 @@ function album(event) {
     'Content-Disposition': 'attachment; filename="tap-momentos-' + event.id + '.zip"',
     'Cache-Control': 'no-store',
   }})
+}
+
+function eventAssets(id) {
+  return database().prepare('SELECT id, kind, label FROM event_assets WHERE event_id=? ORDER BY created, id').all(id)
+}
+
+async function addArtwork(request, id, kind) {
+  if (!['frame', 'ad'].includes(kind)) return missing()
+  let label
+  try {label = readTextHeader(request, 'x-caption', 64)}
+  catch (error) {return failure(error.message)}
+  if (Number(request.headers.get('content-length')) > maxArtwork) return failure('O arquivo deve ter até 6 MB.', 413)
+  if (busyUploads.count >= 8) return failure('Muitos envios neste momento. Tente novamente.', 429)
+  busyUploads.count++
+  let content
+  try {
+    const image = sharp(await readBytes(request, maxArtwork), {limitInputPixels: 24_000_000})
+    const info = await image.metadata()
+    if (kind === 'frame' && (!['png','webp'].includes(info.format) || !info.hasAlpha)) {
+      return failure('Envie uma moldura PNG ou WebP com transparência.', 415)
+    }
+    if (kind === 'ad' && !['jpeg', 'png', 'webp', 'avif'].includes(info.format)) return failure('Envie um anúncio em imagem.', 415)
+    content = await image.autoOrient().resize({width: 1920, height: 1920, fit: 'inside', withoutEnlargement: true})
+      .webp({quality: 86}).toBuffer()
+  } catch (error) {
+    return error instanceof RangeError ? failure('O arquivo deve ter até 6 MB.', 413) : failure('Imagem inválida.', 422)
+  } finally {busyUploads.count--}
+  const db = database()
+  const asset = random(12)
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    if (kind === 'frame') db.prepare("DELETE FROM event_assets WHERE event_id=? AND kind='frame'").run(id)
+    const result = db.prepare(`
+      INSERT INTO event_assets (id,event_id,kind,label,content,created) SELECT ?,?,?,?,?,?
+      WHERE (SELECT COUNT(*) FROM event_assets WHERE event_id=? AND kind=?) < 8
+    `).run(asset, id, kind, label || (kind === 'frame' ? 'Moldura' : 'Publicidade'), content, Date.now(), id, kind)
+    db.exec('COMMIT')
+    return result.changes ? json({id: asset}, 201) : failure('Limite de 8 anúncios por evento.', 409)
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
 }
 
 async function route(request, context) {
@@ -170,6 +257,9 @@ async function route(request, context) {
       return startSession(json({ok: true}), request, 'admin')
     }
   }
+  if (group === 'usage' && path.length === 1 && method === 'GET') {
+    return auth(request) === 'admin' ? json(await storageUsage()) : forbidden()
+  }
   if (group !== 'events') return missing()
   const db = database()
   if (!id) {
@@ -186,13 +276,17 @@ async function route(request, context) {
       if (!name || name.length > 100 || !validDate(input.date) || !['auto', 'review'].includes(input.mode)) {
         return failure('Informe um nome, uma data válida e um modo de recebimento.')
       }
-      return json(newEvent({...input, name}), 201)
+      if (input.password && !validPassword(input.password)) return failure('A senha deve ter entre 8 e 256 caracteres.')
+      return json(newEvent({...input, name, password: input.password || undefined}), 201)
     }
     return missing()
   }
   const event = /^[a-zA-Z0-9_-]{1,68}$/.test(id) && getEvent(id)
   if (!event) return missing()
-  if (action === 'guest' && method === 'GET') return json(eventInfo(event))
+  if (action === 'guest' && method === 'GET') {
+    const {name, date, open, mode, challenges} = eventInfo(event)
+    return json({id, name, date, open, mode, challenges})
+  }
   if (action === 'upload' && method === 'POST') return upload(request, event)
 
   if (action === 'login' && method === 'POST') {
@@ -204,12 +298,31 @@ async function route(request, context) {
   const scope = auth(request, id)
   if (!scope) return forbidden()
   if (action === 'logout' && method === 'DELETE') return stopSession(json({ok: true}), request, id)
+  if (action === 'art' && method === 'POST') return addArtwork(request, id, photoId)
+  if (action === 'art' && method === 'GET') {
+    const row = db.prepare('SELECT content FROM event_assets WHERE event_id=? AND id=?').get(id, photoId)
+    return row ? new Response(row.content, {headers: {'Content-Type': 'image/webp', 'Cache-Control': 'private, no-store'}}) : missing()
+  }
+  if (action === 'art' && method === 'DELETE') {
+    const result = db.prepare('DELETE FROM event_assets WHERE event_id=? AND id=?').run(id, photoId)
+    return result.changes ? json({ok: true}) : missing()
+  }
+  if (action === 'highlight' && method === 'PATCH') {
+    const {photo} = await body(request)
+    if (photo !== null && (typeof photo !== 'string' || !db.prepare(
+      "SELECT 1 FROM photos WHERE event_id=? AND id=? AND status='visible'",
+    ).get(id, photo))) return failure('Escolha uma imagem liberada para o telão.', 409)
+    db.prepare('UPDATE events SET highlight=? WHERE id=?').run(photo, id)
+    return json({ok: true})
+  }
 
   if (!action && method === 'GET') {
-    const screen = db.prepare('SELECT photo_id, seen FROM screen WHERE event_id = ?').get(id)
+    const screen = db.prepare('SELECT photo_id, seen, media_json, ad_id FROM screen WHERE event_id = ?').get(id)
     return json({
-      event: eventInfo(event), admin: scope === 'admin', guestUrl: eventLink(request, id), photos: photoList(id),
-      live: screen && Date.now() - screen.seen < 12_000 ? screen : null,
+      event: eventInfo(event), admin: scope === 'admin', guestUrl: eventLink(request, id), photos: photoList(id), assets: eventAssets(id),
+      live: screen && Date.now() - screen.seen < 12_000
+        ? {photo_id: screen.photo_id, media: JSON.parse(screen.media_json), ad: screen.ad_id, seen: screen.seen}
+        : null,
     })
   }
   if (action === 'qr' && method === 'GET') {
@@ -219,20 +332,24 @@ async function route(request, context) {
   if (action === 'archive' && method === 'GET') return album(event)
   if (action === 'screen' && method === 'GET') {
     const photos = photoList(id, true)
-    const data = {event: eventInfo(event), photos}
+    const data = {event: eventInfo(event), photos, assets: eventAssets(id)}
     const etag = '"' + digest(JSON.stringify(data)) + '"'
     if (request.headers.get('if-none-match') === etag) return new Response(null, {status: 304, headers: {etag}})
     return NextResponse.json(data, {headers: {etag, 'Cache-Control': 'private, no-cache'}})
   }
   if (action === 'screen' && method === 'POST') {
-    const {current} = await body(request)
-    const visible = typeof current === 'string' && db.prepare(
-      "SELECT id FROM photos WHERE event_id = ? AND id = ? AND status = 'visible'",
-    ).get(id, current)
+    const {current, media, advertisement} = await body(request)
+    const candidates = Array.isArray(media) ? media.slice(0,4) : [current]
+    const find = db.prepare("SELECT 1 FROM photos WHERE event_id=? AND id=? AND status='visible'")
+    const visible = [...new Set(candidates)].filter(photo => typeof photo === 'string' && find.get(id, photo))
+    const ad = typeof advertisement === 'string' && db.prepare(
+      "SELECT 1 FROM event_assets WHERE event_id=? AND id=? AND kind='ad'",
+    ).get(id, advertisement) ? advertisement : null
     db.prepare(`
-      INSERT INTO screen VALUES (?, ?, ?)
-      ON CONFLICT(event_id) DO UPDATE SET photo_id=excluded.photo_id, seen=excluded.seen
-    `).run(id, visible ? current : null, Date.now())
+      INSERT INTO screen (event_id,photo_id,seen,media_json,ad_id) VALUES (?,?,?,?,?)
+      ON CONFLICT(event_id) DO UPDATE SET photo_id=excluded.photo_id, seen=excluded.seen,
+        media_json=excluded.media_json, ad_id=excluded.ad_id
+    `).run(id, visible[0] || null, Date.now(), JSON.stringify(visible), ad)
     return new Response(null, {status: 204})
   }
   if (action === 'photo' && method === 'GET' && ['full', 'thumb'].includes(variant)) {
@@ -249,25 +366,34 @@ async function route(request, context) {
       UPDATE photos SET status=?, published=CASE WHEN status=? THEN published ELSE ? END
       WHERE id=? AND event_id=?
     `).run(status, status, status === 'visible' ? Date.now() : null, photoId, id)
+    if (result.changes && status === 'removed') db.prepare('UPDATE events SET highlight=NULL WHERE id=? AND highlight=?').run(id, photoId)
     return result.changes ? json({ok: true}) : missing()
   }
   if (action === 'settings' && method === 'PATCH') {
-    const {mode, backdrop, seconds, open} = await body(request)
+    const input = await body(request)
+    const {mode, backdrop, seconds, open} = input
     if (!['auto', 'review'].includes(mode) || !['dark', 'blur'].includes(backdrop) ||
         !duration.includes(seconds) || typeof open !== 'boolean') return failure('Revise as configurações.')
-    db.prepare('UPDATE events SET mode=?, backdrop=?, seconds=?, open=? WHERE id=?')
-      .run(mode, backdrop, seconds, Number(open), id)
+    const options = eventOptions({...eventInfo(event), ...input})
+    if (!options) return failure('Revise as opções do telão e dos desafios.')
+    db.prepare(`
+      UPDATE events SET mode=?, backdrop=?, seconds=?, open=?, layout=?, qr_position=?, qr_size=?,
+        qr_label=?, ad_every=?, ad_seconds=?, challenges=? WHERE id=?
+    `).run(mode, backdrop, seconds, Number(open), options.layout, options.qrPosition, options.qrSize,
+      options.qrLabel, options.adEvery, options.adSeconds, JSON.stringify(options.challenges), id)
     return json({ok: true})
   }
   if (action === 'operator' && method === 'POST' && scope === 'admin') {
-    const {passwordHash} = await import('../../../lib/db.mjs')
-    const password = random(12)
+    const input = await body(request)
+    if (input.password !== undefined && !validPassword(input.password)) return failure('A senha deve ter entre 8 e 256 caracteres.')
+    const password = input.password ?? random(12)
+    const hash = passwordHash(password)
     db.exec('BEGIN IMMEDIATE')
     try {
-      db.prepare('UPDATE events SET password=? WHERE id=?').run(passwordHash(password), id)
+      db.prepare('UPDATE events SET password=? WHERE id=?').run(hash, id)
       db.prepare('DELETE FROM sessions WHERE scope=?').run(id)
       db.exec('COMMIT')
-      return json({password})
+      return json(input.password === undefined ? {password} : {ok: true})
     } catch (error) {
       db.exec('ROLLBACK')
       throw error

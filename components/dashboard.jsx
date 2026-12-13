@@ -2,8 +2,9 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { CalendarDays, Image as ImageIcon, LogOut, Monitor, Plus, SlidersHorizontal } from 'lucide-react'
+import { Activity, CalendarDays, Image as ImageIcon, LogOut, Monitor, Plus, SlidersHorizontal } from 'lucide-react'
 import { api, formatDate, localDate, send } from '../lib/client'
+import { UsageDialog } from './usage'
 import { covers } from '../lib/covers.mjs'
 import { CopyButton, Empty, Header, Loading, Login, Modal, Notice, Status } from './shared'
 
@@ -63,6 +64,9 @@ function CreateEvent({close, onCreate}) {
       <input id="event-date" name="date" type="date" required defaultValue={localDate()} />
       <label htmlFor="event-mode">Recebimento de fotos</label>
       <select id="event-mode" name="mode" defaultValue="review"><option value="review">Com aprovação</option><option value="auto">Automático</option></select>
+      <label htmlFor="event-password">Senha do operador <small>Opcional</small></label>
+      <input id="event-password" name="password" type="password" autoComplete="new-password" minLength={8} maxLength={256}
+        placeholder="Deixe em branco para gerar automaticamente" />
       <Notice error>{error}</Notice>
       <button className="button primary" disabled={busy}>{busy ? 'Criando…' : 'Criar evento'}</button>
     </form>}
@@ -74,6 +78,7 @@ export function Dashboard() {
   const [events, setEvents] = useState(null)
   const [error, setError] = useState('')
   const [create, setCreate] = useState(false)
+  const [usage, setUsage] = useState(false)
 
   async function refresh() {
     const current = await api('/api/session')
@@ -102,12 +107,16 @@ export function Dashboard() {
     }}><LogOut size={18} aria-hidden="true" />Sair</button>
   </Header><main className="container dashboard">
     <div className="page-heading"><div><h1>Seus eventos</h1><p>Gerencie os envios e a exibição das fotos no telão.</p></div>
-      <button className="button primary large" onClick={() => setCreate(true)}><Plus size={23} aria-hidden="true" />Criar evento</button></div>
+      <div className="dashboard-actions">
+        <button className="button secondary large" onClick={() => setUsage(true)}><Activity size={20} aria-hidden="true" />Consumo da VPS</button>
+        <button className="button primary large" onClick={() => setCreate(true)}><Plus size={23} aria-hidden="true" />Criar evento</button>
+      </div>
+    </div>
     <Notice error>{error}</Notice>
     {!events && !error && <Loading />}
     {featured && <EventCard event={featured} featured />}
     {rest?.length > 0 && <section className="all-events" aria-labelledby="all-title"><h2 id="all-title">Todos os eventos</h2>
       <div className="event-grid">{rest.map(event => <EventCard key={event.id} event={event} />)}</div></section>}
     {events?.length === 0 && <Empty title="Crie seu primeiro evento" icon={CalendarDays}>O QR Code dos convidados e o link do telão estarão disponíveis no painel do evento.</Empty>}
-  </main>{create && <CreateEvent close={() => setCreate(false)} onCreate={() => refresh().catch(cause => setError(cause.message))} />}</>
+  </main>{usage && <UsageDialog close={() => setUsage(false)} />}{create && <CreateEvent close={() => setCreate(false)} onCreate={() => refresh().catch(cause => setError(cause.message))} />}</>
 }

@@ -2,8 +2,11 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, CalendarDays, Check, Download, ExternalLink, KeyRound, Monitor, QrCode, RotateCcw, Settings, X } from 'lucide-react'
+import { ArrowLeft, CalendarDays, Check, Download, ExternalLink, KeyRound, Monitor, QrCode, RotateCcw, Settings, Star, Frame, PanelsTopLeft, Repeat2, X } from 'lucide-react'
 import { api, base, formatDate, photoSrc, send } from '../lib/client'
+import { readBoomerang } from '../lib/event-options.mjs'
+import { AccessDialog, ArtworkDialog, SettingsDialog } from './event-settings'
+import { Boomerang } from './boomerang'
 import { CopyButton, Empty, Header, Loading, Login, Modal, Notice, Status } from './shared'
 
 const filters = [
@@ -23,57 +26,6 @@ function QRDialog({id, data, close}) {
       <a href={base(id) + '/qr'} className="button primary" download={'qr-' + id + '.png'}><Download size={17} aria-hidden="true" /> Baixar QR Code</a>
     </div>
     <a className="text-action" href={data.guestUrl} target="_blank" rel="noopener"><ExternalLink size={16} aria-hidden="true" /> Abrir página de envio</a>
-  </Modal>
-}
-
-function SettingsDialog({event, close, change}) {
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  async function save(formEvent) {
-    formEvent.preventDefault()
-    const form = new FormData(formEvent.currentTarget)
-    setBusy(true)
-    setError('')
-    try {
-      await change('/settings', {...Object.fromEntries(form), seconds: Number(form.get('seconds')), open: form.has('open')})
-      close()
-    } catch (cause) {setError(cause.message)}
-    finally {setBusy(false)}
-  }
-  return <Modal title="Configurações do evento" close={close}>
-    <form className="modal-stack" onSubmit={save}>
-      <label htmlFor="mode">Recebimento de fotos</label>
-      <select id="mode" name="mode" defaultValue={event.mode}><option value="review">Com aprovação</option><option value="auto">Automático</option></select>
-      <small>Uma mudança de modo se aplica aos próximos envios.</small>
-      <label htmlFor="backdrop">Fundo do telão</label>
-      <select id="backdrop" name="backdrop" defaultValue={event.backdrop}><option value="dark">Escuro liso</option><option value="blur">Foto desfocada</option></select>
-      <label htmlFor="seconds">Tempo de cada foto</label>
-      <select id="seconds" name="seconds" defaultValue={event.seconds}>{[3,4,5,6,8,10,12,15].map(sec => <option key={sec} value={sec}>{sec} segundos</option>)}</select>
-      <label className="switch-line"><input name="open" type="checkbox" defaultChecked={event.open} /> Aceitar novos envios</label>
-      <Notice error>{error}</Notice><button className="button primary" disabled={busy}>{busy ? 'Salvando…' : 'Salvar configurações'}</button>
-    </form>
-  </Modal>
-}
-
-function AccessDialog({id, close}) {
-  const [password, setPassword] = useState(null)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  return <Modal title="Acesso do operador" close={close}>
-    <div className="modal-stack">
-      {!password ? <><p>Gerar uma nova senha encerra as sessões dos operadores deste evento, inclusive as exibições abertas por eles.</p>
-        <button className="button primary" disabled={busy} onClick={async () => {
-          setBusy(true)
-          try {setPassword((await send(base(id) + '/operator', {})).password); setError('')}
-          catch (cause) {setError(cause.message)}
-          finally {setBusy(false)}
-        }}>Gerar nova senha</button></> : <>
-        <label htmlFor="new-password">Nova senha</label><input id="new-password" value={password} readOnly onFocus={event => event.target.select()} />
-        <CopyButton value={window.location.href + '\nSenha: ' + password} label="Copiar acesso do operador" />
-      </>}
-      <Notice error>{error}</Notice>
-    </div>
   </Modal>
 }
 
@@ -131,15 +83,28 @@ export function Operator({id}) {
     finally {setBusy(null)}
   }
 
+  async function highlight(photo) {
+    setBusy(photo || 'highlight')
+    setActionError('')
+    setMessage('')
+    try {
+      await change('/highlight', {photo})
+      setMessage(photo ? 'Destaque enviado ao telão.' : 'Volta ao loop enviada ao telão.')
+    } catch (cause) {setActionError(cause.message)}
+    finally {setBusy(null)}
+  }
+
   if (unauthorized) return <Login event url={base(id) + '/login'} onLogin={refresh} />
   if (!data) return <><Header /><main className="container">{loadError ? <><Notice error>{loadError}</Notice>
     <button className="button secondary" onClick={refresh}>Tentar novamente</button></> : <Loading />}</main></>
 
-  const {event, photos, live} = data
+  const {event, photos, live, assets} = data
+  const expanded = photos.find(photo => photo.id === dialog?.photo)
   const status = filter || (event.mode === 'review' ? 'pending' : 'visible')
   const activeFilter = filters.find(item => item.id === status)
   const filtered = photos.filter(photo => photo.status === status)
-  const onAir = live && photos.find(photo => photo.id === live.photo_id && photo.status === 'visible')
+  const onAirIds = live?.media?.length ? live.media : live?.photo_id ? [live.photo_id] : []
+  const onAir = onAirIds.map(id => photos.find(photo => photo.id === id && photo.status === 'visible')).filter(Boolean)
 
   return <><Header guest={!data.admin}>
     {!data.admin && <button className="text-action logout" onClick={async () => {
@@ -161,14 +126,24 @@ export function Operator({id}) {
       <aside className="operator-rail">
         <section className="on-air" aria-labelledby="live-title">
           <h2 id="live-title"><i className={live ? 'online' : ''} aria-hidden="true" />Agora no telão</h2>
-          <div className="air-preview">{onAir ? <img alt="Foto no ar" src={photoSrc(id, onAir.id)} /> :
-            <div><Monitor size={30} aria-hidden="true" /><p>{live ? 'Abertura do evento' : 'Telão desconectado'}</p></div>}</div>
-          {onAir && <button className="button outline-light" disabled={!!busy} onClick={() => moderate(onAir.id, 'removed')}>
-            <X size={19} aria-hidden="true" /> Retirar do telão
-          </button>}
+          {onAir.length ? <div className={'live-items' + (onAir.length > 1 ? ' live-grid' : '')}>{onAir.map((photo, index) => (
+            <div key={photo.id}>
+              <div className="air-preview"><img alt="Foto no ar" src={photoSrc(id, photo.id)} /></div>
+              <button className="button outline-light" disabled={!!busy}
+                aria-label={onAir.length > 1 ? 'Retirar item ' + (index + 1) + ' do telão' : undefined}
+                onClick={() => moderate(photo.id, 'removed')}>
+                <X size={17} aria-hidden="true" /> Retirar do telão
+              </button>
+            </div>
+          ))}</div> : <div className="air-preview">
+            <div><Monitor size={30} aria-hidden="true" /><p>{live?.ad ? 'Publicidade no ar' : live ? 'Abertura do evento' : 'Telão desconectado'}</p></div>
+          </div>}
+          {event.highlight && <button className="button mint" disabled={!!busy} onClick={() => highlight(null)}>Voltar ao loop</button>}
         </section>
         <div className="operator-tools">
           <button className="text-action" onClick={() => setDialog('settings')}><Settings size={18} aria-hidden="true" /> Configurações</button>
+          <button className="text-action" onClick={() => setDialog('frame')}><Frame size={18} aria-hidden="true" /> Moldura</button>
+          <button className="text-action" onClick={() => setDialog('ad')}><PanelsTopLeft size={18} aria-hidden="true" /> Publicidade</button>
           {data.admin && <>
             <a className="text-action" href={base(id) + '/archive'}><Download size={18} aria-hidden="true" /> Baixar acervo</a>
             <button className="text-action" onClick={() => setDialog('access')}><KeyRound size={18} aria-hidden="true" /> Acesso do operador</button>
@@ -176,7 +151,7 @@ export function Operator({id}) {
         </div>
       </aside>
       <section className="queue" aria-labelledby="photos-title">
-        <h2 id="photos-title">Fotos do evento</h2>
+        <h2 id="photos-title">Envios do evento</h2>
         <div className="filters" role="group" aria-label="Filtrar fotos">{filters.map(option => <button key={option.id}
           aria-pressed={status === option.id} onClick={() => {setFilter(option.id); setPage(1)}}>
           {option.label} <span>{photos.filter(photo => photo.status === option.id).length}</span>
@@ -185,7 +160,16 @@ export function Operator({id}) {
         <div className="photo-grid">{filtered.slice(0, page * 24).map((photo, index) => <article className="photo-card" key={photo.id}>
           <button className="photo-preview" aria-label={'Ampliar foto ' + (index + 1)} onClick={() => setDialog({photo: photo.id})}>
             <img src={photoSrc(id, photo.id)} loading="lazy" alt="" />
+            {photo.kind === 'boomerang' && <span className="media-badge"><Repeat2 size={13} aria-hidden="true" /> Boomerang</span>}
           </button>
+          {(photo.caption || photo.challenge) && <div className="moderation-caption">
+            {photo.challenge && <small>{photo.challenge}</small>}
+            {photo.caption && <p>{photo.caption}</p>}
+          </div>}
+          {status === 'visible' && <button className="text-action spotlight" disabled={!!busy} aria-pressed={event.highlight === photo.id}
+            onClick={() => highlight(event.highlight === photo.id ? null : photo.id)}>
+            <Star size={16} aria-hidden="true" />{event.highlight === photo.id ? 'Em destaque' : 'Destacar'}
+          </button>}
           <div className="photo-actions">
             {status !== 'visible' && <button className="button mint" disabled={!!busy} onClick={() => moderate(photo.id, 'visible')}>
               {status === 'pending' ? <Check size={16} aria-hidden="true" /> : <RotateCcw size={16} aria-hidden="true" />}
@@ -202,8 +186,12 @@ export function Operator({id}) {
   {dialog === 'qr' && <QRDialog id={id} data={data} close={() => setDialog(null)} />}
   {dialog === 'settings' && <SettingsDialog event={event} change={change} close={() => setDialog(null)} />}
   {dialog === 'access' && <AccessDialog id={id} close={() => setDialog(null)} />}
-  {dialog?.photo && <Modal title="Foto do evento" close={() => setDialog(null)} className="photo-modal">
-    <img src={photoSrc(id, dialog.photo, 'full')} alt="Foto ampliada do evento" />
+  {['frame', 'ad'].includes(dialog) && <ArtworkDialog id={id} kind={dialog} assets={assets} close={() => setDialog(null)} refresh={refresh} />}
+  {expanded && <Modal title={expanded.kind === 'boomerang' ? 'Boomerang do evento' : 'Foto do evento'} close={() => setDialog(null)} className="photo-modal">
+    {expanded.kind === 'boomerang'
+      ? <Boomerang src={photoSrc(id, expanded.id, 'full')} frames={readBoomerang(expanded.frames)} className="guest-preview" />
+      : <img src={photoSrc(id, expanded.id, 'full')} alt="Foto ampliada do evento" />}
+    {expanded.caption && <p className="moderation-caption">{expanded.caption}</p>}
   </Modal>}
   </>
 }
