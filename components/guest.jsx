@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Camera, CheckCircle2, Image as ImageIcon, Repeat2, Send } from 'lucide-react'
 import { api, base, uploadKey } from '../lib/client'
-import { makeBoomerang } from '../lib/boomerang'
+import { Recorder } from './recorder'
 import { maxCaption, readBoomerang } from '../lib/event-options.mjs'
 import { Boomerang } from './boomerang'
 import { covers } from '../lib/covers.mjs'
@@ -13,7 +13,7 @@ export function Guest({id}) {
   const camera = useRef(null)
   const gallery = useRef(null)
   const video = useRef(null)
-  const videoCamera = useRef(null)
+  const [source, setSource] = useState(null)
   const [event, setEvent] = useState(null)
   const [error, setError] = useState('')
   const [selection, setSelection] = useState(null)
@@ -21,7 +21,6 @@ export function Guest({id}) {
   const [brokenPreview, setBrokenPreview] = useState(false)
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [encoding, setEncoding] = useState(false)
   const [videoOptions, setVideoOptions] = useState(false)
   const [caption, setCaption] = useState('')
   const [challenge, setChallenge] = useState('')
@@ -52,16 +51,16 @@ export function Guest({id}) {
     setSelection({file, key: uploadKey()})
   }
 
-  async function chooseVideo(change) {
+  const finishRecording = useCallback(media => {
+    setSource(null)
+    setVideoOptions(false)
+    setSelection({...media, key: uploadKey()})
+  }, [])
+
+  function chooseVideo(change) {
     const file = change.currentTarget.files?.[0]
     change.currentTarget.value = ''
-    if (!file) return
-    setError('')
-    setEncoding(true)
-    setVideoOptions(false)
-    try {setSelection({...await makeBoomerang(file), key: uploadKey()})}
-    catch (cause) {setError(cause.message)}
-    finally {setEncoding(false)}
+    if (file) {setError(''); setSource(file)}
   }
 
   async function upload() {
@@ -98,7 +97,9 @@ export function Guest({id}) {
           <p>Sua foto pode aparecer no telão.</p>
           <input ref={camera} type="file" className="sr-only" tabIndex={-1} aria-label="Arquivo da câmera" accept="image/*" capture="environment" onChange={choose} />
           <input ref={gallery} type="file" className="sr-only" tabIndex={-1} aria-label="Arquivo da galeria" accept="image/*,.heic,.heif" onChange={choose} />
-          <input ref={videoCamera} type="file" className="sr-only" tabIndex={-1} aria-label="Gravação do boomerang" accept="video/*" capture="environment" onChange={chooseVideo} />
+          {source && <Recorder file={source === 'camera' ? null : source} close={() => setSource(null)}
+            gallery={() => {setSource(null); video.current.click()}}
+            done={finishRecording} />}
           <input ref={video} type="file" className="sr-only" tabIndex={-1} aria-label="Vídeo do boomerang" accept="video/*" onChange={chooseVideo} />
           {event.challenges.length > 0 && <div className="guest-field">
             <label htmlFor="challenge">Desafio fotográfico <small>Opcional</small></label>
@@ -106,7 +107,6 @@ export function Guest({id}) {
               <option value="">Envio livre</option>{event.challenges.map(item => <option key={item}>{item}</option>)}
             </select>
           </div>}
-          {encoding && <Notice>Preparando o boomerang neste celular…</Notice>}
           {animation && preview && <Boomerang src={preview} frames={animation} className="guest-preview" />}
           {selection && preview && !animation && !brokenPreview && <img className="guest-preview" src={preview} alt="Prévia da foto selecionada" onError={() => setBrokenPreview(true)} />}
           {selection && !animation && brokenPreview && <Notice>Imagem selecionada. A prévia está indisponível neste navegador.</Notice>}
@@ -119,16 +119,16 @@ export function Guest({id}) {
           <div className="guest-actions">
             {selection ? <>
               <button className="button primary" onClick={upload} disabled={busy}><Send size={21} aria-hidden="true" />{busy ? 'Enviando…' : animation ? 'Enviar boomerang' : 'Enviar foto'}</button>
-              <button className="button secondary" disabled={busy} onClick={() => {setError(''); setSelection(null)}}>Escolher outra foto</button>
+              <button className="button secondary" disabled={busy} onClick={() => {setError(''); setSelection(null)}}>{animation ? 'Refazer boomerang' : 'Escolher outra foto'}</button>
             </> : <>
-              <button className="button primary" disabled={encoding} onClick={() => camera.current.click()}><Camera size={22} aria-hidden="true" />Tirar foto</button>
-              <button className="button secondary" disabled={encoding} onClick={() => gallery.current.click()}><ImageIcon size={22} aria-hidden="true" />Escolher da galeria</button>
-              <button className="button secondary" disabled={encoding} aria-expanded={videoOptions}
+              <button className="button primary" onClick={() => camera.current.click()}><Camera size={22} aria-hidden="true" />Tirar foto</button>
+              <button className="button secondary" onClick={() => gallery.current.click()}><ImageIcon size={22} aria-hidden="true" />Escolher da galeria</button>
+              <button className="button secondary" aria-expanded={videoOptions}
                 onClick={() => setVideoOptions(open => !open)}><Repeat2 size={22} aria-hidden="true" /> Criar boomerang</button>
               {videoOptions && <div className="boomerang-options">
-                <button className="text-action" onClick={() => videoCamera.current.click()}>Gravar vídeo</button>
+                <button className="text-action" onClick={() => {setError(''); setSource('camera')}}>Gravar 3 segundos</button>
                 <button className="text-action" onClick={() => video.current.click()}>Escolher vídeo</button>
-                <small>Usa até os primeiros 3 segundos do vídeo, sem áudio.</small>
+                <small>A gravação para sozinha. Da galeria, usamos os primeiros 3 segundos. Sem áudio.</small>
               </div>}
             </>}
           </div>

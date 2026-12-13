@@ -54,7 +54,7 @@ A direção visual foi criada com a ferramenta integrada ImageGen. As capturas d
 
 - Em **Configurações**, escolha o mosaico, a posição e o tamanho do QR Code durante o loop, os desafios dos convidados e o intervalo dos anúncios.
 - Use **Moldura** para aplicar uma arte transparente e **Publicidade** para inserir anúncios estáticos. Use **Destacar** em um envio liberado e **Voltar ao loop** para retomar a programação.
-- O boomerang usa até três segundos de vídeo. O navegador do convidado gera uma sequência de quadros compactada em até 1 MB. O telão reproduz esses quadros de ida e volta. No ZIP, os boomerangs incluem uma imagem de capa e a sequência de quadros com suas dimensões.
+- O boomerang grava por 3 segundos no site, sem áudio (requer HTTPS ou localhost e permissão de câmera). Para vídeos da galeria, usa até os primeiros 3 segundos. O navegador do convidado gera uma sequência de quadros compactada em até 1 MB. O telão reproduz esses quadros de ida e volta. No ZIP, os boomerangs incluem uma imagem de capa e a sequência de quadros com suas dimensões.
 - O administrador pode definir a senha do operador ao criar o evento ou alterá-la em **Acesso do operador**. A alteração encerra as sessões daquele operador.
 - **Consumo da VPS**, no painel principal, mostra CPU e RAM do processo Tap+ Momentos, uso da máquina, espaço no volume de dados e armazenamento por evento. O total do aplicativo inclui a instalação e o banco SQLite com seus arquivos auxiliares.
 - Na atualização, o aplicativo adiciona os novos campos ao SQLite na primeira execução e conserva os eventos e envios existentes. Use o procedimento habitual de backup da VPS antes de atualizar.

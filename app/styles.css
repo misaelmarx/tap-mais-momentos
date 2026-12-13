@@ -280,3 +280,8 @@ textarea:focus-visible { outline: 3px solid #028978; outline-offset: 2px; }
 .screen-frame { background: #080d14; }
 .guest-shell.is-editing .guest-cover { height: clamp(92px, 15dvh, 150px); min-height: 0; }
 .guest-shell.is-editing .guest-cover .branded-cover { min-height: 0; }
+
+.boom-camera video { width: 100%; height: min(48dvh, 440px); object-fit: contain; background: #071c31; border-radius: 14px; }
+.boom-camera [role=status] { text-align: center; margin: 12px auto; }
+.boom-camera progress { width: 100%; accent-color: #007d78; }
+.boom-camera .primary { flex: 1; }
