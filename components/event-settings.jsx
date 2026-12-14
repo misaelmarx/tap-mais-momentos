@@ -15,6 +15,7 @@ export function SettingsDialog({event, close, change}) {
     setBusy(true)
     setError('')
     try {
+      if (form.get('name').trim() === event.name) form.delete('name')
       await change('/settings', {
         ...Object.fromEntries(form), open: form.has('open'),
         seconds: Number(form.get('seconds')), qrSize: Number(form.get('qrSize')),
@@ -28,6 +29,9 @@ export function SettingsDialog({event, close, change}) {
 
   return <Modal title="Configurações do evento" close={close}>
     <form className="modal-stack" onSubmit={save}>
+      <label htmlFor="edit-event-name">Nome do evento</label>
+      <input id="edit-event-name" name="name" required maxLength={100} defaultValue={event.name} aria-describedby="rename-note" />
+      <small id="rename-note">Ao mudar o nome, o link e o QR Code continuam válidos.</small>
       <fieldset className="settings-section">
         <legend>Recebimento</legend>
         <label htmlFor="mode">Modo de aprovação</label>

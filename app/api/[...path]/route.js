@@ -372,14 +372,18 @@ async function route(request, context) {
   if (action === 'settings' && method === 'PATCH') {
     const input = await body(request)
     const {mode, backdrop, seconds, open} = input
+    const name = typeof input.name === 'string' ? input.name.trim() : ''
+    if (input.name !== undefined && (!name || name.length > 100)) {
+      return failure('Informe um nome de evento com até 100 caracteres.')
+    }
     if (!['auto', 'review'].includes(mode) || !['dark', 'blur'].includes(backdrop) ||
         !duration.includes(seconds) || typeof open !== 'boolean') return failure('Revise as configurações.')
     const options = eventOptions({...eventInfo(event), ...input})
     if (!options) return failure('Revise as opções do telão e dos desafios.')
     db.prepare(`
-      UPDATE events SET mode=?, backdrop=?, seconds=?, open=?, layout=?, qr_position=?, qr_size=?,
+      UPDATE events SET name=COALESCE(?, name), mode=?, backdrop=?, seconds=?, open=?, layout=?, qr_position=?, qr_size=?,
         qr_label=?, ad_every=?, ad_seconds=?, challenges=? WHERE id=?
-    `).run(mode, backdrop, seconds, Number(open), options.layout, options.qrPosition, options.qrSize,
+    `).run(name || null, mode, backdrop, seconds, Number(open), options.layout, options.qrPosition, options.qrSize,
       options.qrLabel, options.adEvery, options.adSeconds, JSON.stringify(options.challenges), id)
     return json({ok: true})
   }

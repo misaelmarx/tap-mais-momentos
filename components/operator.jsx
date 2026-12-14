@@ -16,16 +16,44 @@ const filters = [
 ]
 
 function QRDialog({id, data, close}) {
+  const {guestUrl, event: {name}} = data
+  const [poster, setPoster] = useState(null)
+  const [attempt, retry] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    let src
+    import('../lib/guest-poster').then(module => module.guestPoster(name, guestUrl)).then(blob => {
+      if (!active) return
+      src = URL.createObjectURL(blob)
+      setPoster({name, guestUrl, src})
+    }).catch(() => {if (active) setPoster({name, guestUrl, error: true})})
+    return () => {active = false; if (src) URL.revokeObjectURL(src)}
+  }, [name, guestUrl, attempt])
+
+  const current = poster?.name === name && poster.guestUrl === guestUrl ? poster : null
+  const filename = name.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 65) || id
   return <Modal title="QR Code dos convidados" close={close} className="qr-modal">
-    <p>Imprima ou compartilhe para receber fotos deste evento.</p>
-    <img className="qr-image" src={base(id) + '/qr'} alt={'QR Code para enviar fotos para ' + data.event.name} width="220" height="220" />
-    <label htmlFor="guest-url">Link de envio</label>
-    <input id="guest-url" value={data.guestUrl} readOnly onFocus={event => event.target.select()} />
-    <div className="dialog-actions">
-      <CopyButton value={data.guestUrl} />
-      <a href={base(id) + '/qr'} className="button primary" download={'qr-' + id + '.png'}><Download size={17} aria-hidden="true" /> Baixar QR Code</a>
+    <div className="poster-layout">
+      <div className="poster-preview">
+        {current?.src ? <img src={current.src} width="300" height="400" alt={'Cartaz de ' + name + ' com o QR Code para enviar fotos'} />
+          : current?.error ? <div><Notice error>Não foi possível gerar a arte.</Notice>
+            <button className="text-action" onClick={() => {setPoster(null); retry(n => n + 1)}}>Tentar novamente</button></div>
+          : <Loading />}
+      </div>
+      <div className="poster-tools">
+        <h3>Arte para impressão</h3>
+        <small>PNG · 3:4 · 2400 × 3200 px</small>
+        {current?.src ? <a href={current.src} className="button primary" download={'Tap-Momentos-' + filename + '.png'}>
+          <Download size={18} aria-hidden="true" /> Baixar arte</a>
+          : <button className="button primary" disabled>Baixar arte</button>}
+        <a href={base(id) + '/qr'} className="button secondary" download={'qr-' + id + '.png'}><QrCode size={18} aria-hidden="true" /> Baixar só o QR Code</a>
+        <label htmlFor="guest-url">Link de envio</label>
+        <input id="guest-url" value={guestUrl} readOnly onFocus={event => event.target.select()} />
+        <CopyButton value={guestUrl} />
+        <a className="text-action" href={guestUrl} target="_blank" rel="noopener"><ExternalLink size={16} aria-hidden="true" /> Abrir página de envio</a>
+      </div>
     </div>
-    <a className="text-action" href={data.guestUrl} target="_blank" rel="noopener"><ExternalLink size={16} aria-hidden="true" /> Abrir página de envio</a>
   </Modal>
 }
 
