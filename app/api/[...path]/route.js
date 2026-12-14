@@ -6,7 +6,7 @@ import {
   auth, database, digest, eventInfo, getEvent, match, newEvent, photoList, random, rateLimit,
   startSession, stopSession, verifyPassword, passwordHash,
 } from '../../../lib/db.mjs'
-import { eventOptions, maxBoomerang, maxCaption, readBoomerang, sheetColumns } from '../../../lib/event-options.mjs'
+import { eventOptions, qrPositions, maxBoomerang, maxCaption, readBoomerang, sheetColumns } from '../../../lib/event-options.mjs'
 import { storageUsage } from '../../../lib/usage.mjs'
 
 export const runtime = 'nodejs'
@@ -306,6 +306,12 @@ async function route(request, context) {
   if (action === 'art' && method === 'DELETE') {
     const result = db.prepare('DELETE FROM event_assets WHERE event_id=? AND id=?').run(id, photoId)
     return result.changes ? json({ok: true}) : missing()
+  }
+  if (action === 'qr-position' && method === 'PATCH') {
+    const {position} = await body(request)
+    if (!qrPositions.includes(position)) return failure('Escolha uma posição válida para o QR Code.')
+    db.prepare('UPDATE events SET qr_position=? WHERE id=?').run(position, id)
+    return json({ok: true})
   }
   if (action === 'highlight' && method === 'PATCH') {
     const {photo} = await body(request)

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, CalendarDays, Check, Download, ExternalLink, KeyRound, Monitor, QrCode, RotateCcw, Settings, Star, Frame, PanelsTopLeft, Repeat2, X } from 'lucide-react'
 import { api, base, formatDate, photoSrc, send } from '../lib/client'
 import { readBoomerang } from '../lib/event-options.mjs'
-import { AccessDialog, ArtworkDialog, SettingsDialog } from './event-settings'
+import { AccessDialog, ArtworkDialog, CornerOptions, SettingsDialog } from './event-settings'
 import { Boomerang } from './boomerang'
 import { CopyButton, Empty, Header, Loading, Login, Modal, Notice, Status } from './shared'
 
@@ -55,6 +55,36 @@ function QRDialog({id, data, close}) {
       </div>
     </div>
   </Modal>
+}
+
+function LiveQR({event, change}) {
+  const [lastCorner, setLastCorner] = useState('bottom-right')
+  const [pending, setPending] = useState(null)
+  const [error, setError] = useState('')
+  const position = pending ?? event.qrPosition
+  const enabled = position !== 'off'
+
+  async function update(next) {
+    if (!next || pending) return
+    if (next === 'off') setLastCorner(position)
+    setError('')
+    setPending(next)
+    try {await change('/qr-position', {position: next})}
+    catch (cause) {setError(cause.message)}
+    finally {setPending(null)}
+  }
+
+  return <div className="live-qr">
+    <button type="button" role="switch" aria-checked={enabled} disabled={!!pending}
+      onClick={() => update(enabled ? 'off' : lastCorner)}>
+      <QrCode size={19} aria-hidden="true" /> QR Code no telão <span aria-hidden="true" />
+    </button>
+    {enabled && <select aria-label="Posição do QR Code no telão" value={position}
+      disabled={!!pending} onChange={e => update(e.target.value)}><CornerOptions /></select>}
+    <small role="status">{pending ? 'Salvando…' : !event.open ? 'QR oculto enquanto os envios estiverem encerrados.' :
+      enabled ? 'Visível na abertura e durante as fotos.' : 'Visível só na abertura.'}</small>
+    <Notice error>{error}</Notice>
+  </div>
 }
 
 export function Operator({id}) {
@@ -167,6 +197,7 @@ export function Operator({id}) {
             <div><Monitor size={30} aria-hidden="true" /><p>{live?.ad ? 'Publicidade no ar' : live ? 'Abertura do evento' : 'Telão desconectado'}</p></div>
           </div>}
           {event.highlight && <button className="button mint" disabled={!!busy} onClick={() => highlight(null)}>Voltar ao loop</button>}
+          <LiveQR event={event} change={change} />
         </section>
         <div className="operator-tools">
           <button className="text-action" onClick={() => setDialog('settings')}><Settings size={18} aria-hidden="true" /> Configurações</button>

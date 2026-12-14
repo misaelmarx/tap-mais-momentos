@@ -5,6 +5,15 @@ import { Trash2, Upload } from 'lucide-react'
 import { api, base, send } from '../lib/client'
 import { CopyButton, Modal, Notice } from './shared'
 
+export function CornerOptions() {
+  return <>
+    <option value="top-left">Superior esquerdo</option>
+    <option value="top-right">Superior direito</option>
+    <option value="bottom-left">Inferior esquerdo</option>
+    <option value="bottom-right">Inferior direito</option>
+  </>
+}
+
 export function SettingsDialog({event, close, change}) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -55,8 +64,7 @@ export function SettingsDialog({event, close, change}) {
         <div className="field-pair">
           <div><label htmlFor="qr-position">QR durante o loop</label>
             <select id="qr-position" name="qrPosition" defaultValue={event.qrPosition}>
-              <option value="off">Só na abertura</option><option value="top-left">Superior esquerdo</option><option value="top-right">Superior direito</option>
-              <option value="bottom-left">Inferior esquerdo</option><option value="bottom-right">Inferior direito</option>
+              <option value="off">Só na abertura</option><CornerOptions />
             </select></div>
           <div><label htmlFor="qr-size">Tamanho do QR</label>
             <select id="qr-size" name="qrSize" defaultValue={event.qrSize}>
